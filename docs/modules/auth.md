@@ -19,7 +19,7 @@ Default `baseUrl`: `/api`. Always `credentials: 'include'`.
 | Auth header | `Authorization: Bearer <accessToken>` when `requiresAuth !== false` and token present |
 | Body trim | `deepTrimStrings` on JSON bodies (not `FormData`) |
 | CSRF | For POST/PUT/PATCH/DELETE, sends `csrf-token` from `csrfToken` cookie when present; on CSRF-looking 403 (`EBADCSRFTOKEN` / `csrf` / message matching `/csrf/i`) fetches `GET /csrfToken` and retries. Null/missing `code` alone is not enough |
-| Refresh | On 401, `POST /auth/refresh` under mutex; updates token via `tokenReceived`; skips refresh for login/verify/logout/refresh paths |
+| Refresh | On 401, `POST /auth/refresh` under mutex; updates token (and optional profile fields including `role`) via `tokenReceived`; skips refresh for login/verify/logout/refresh paths |
 | Pre-check | If auth required, `isAuthChecked`, and no token → synthetic 401 |
 | 429 | Normalizes `message` + `retryAfter` via `buildRateLimitErrorData` |
 | Errors | Unless `suppressGlobalError`, dispatches `showAlert` for `result.error` or `result.data.error` |
@@ -45,7 +45,7 @@ Default key: `admin-kit:hasSession` (`DEFAULT_STORAGE_KEYS.sessionFlag`). Rememb
 
 - `PrivateRoute`: waits for `isAuthChecked`; redirects to `routes.login` with `state.from`
 - `RequireAdmin`: requires `role === 'admin'`; else `routes.home`
-- `TokenRestorer`: if session flag set and no Redux token, runs `getCurrentUser`; on failure `handleLogout()` (default `revokeServer: true`) + navigate login
+- `TokenRestorer`: if session flag set and Redux lacks `accessToken` or `role`, runs `getCurrentUser`; on failure `handleLogout()` (default `revokeServer: true`) + navigate login
 - `handleLogout`: when `revokeServer` is true (default), optional `requestLogout` (from provider registry); then `loggedOut`; then optional `resetApiState`
 
 ## Related exports

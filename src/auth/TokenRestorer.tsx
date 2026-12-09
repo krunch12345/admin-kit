@@ -17,16 +17,19 @@ export const TokenRestorer = (): null => {
 
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>()
   const navigate = useNavigate()
-  const { accessToken: accessTokenFromStore } = useSelector(loginSelector)
+  const { accessToken: accessTokenFromStore, role: roleFromStore } = useSelector(loginSelector)
 
   const hasLocalSession = hasPersistedSession()
   const rememberMe = isRememberMeSession()
   /**
-   * Only call /auth/me when the browser marks a persisted session but Redux has no token yet
-   * (full reload). If we already have an access token — e.g. just after login or 2FA — skip
-   * restore; a parallel /auth/me failure would otherwise log the user out and send them to /login.
+   * After reload, call /auth/me while the session flag is set and Redux lacks a token or role.
+   * Skip when both are present (e.g. right after login/2FA) so a parallel /auth/me failure does not
+   * log the user out. Token refresh alone can fill accessToken without role — keep restoring until
+   * /auth/me succeeds or errors.
    */
-  const shouldRestoreSession = hasLocalSession && !accessTokenFromStore
+  const shouldRestoreSession = hasLocalSession && (
+    !accessTokenFromStore || roleFromStore == null
+  )
 
   const { data, isError, isLoading, isFetching } = useGetCurrentUserQuery(undefined, {
     skip: !shouldRestoreSession,

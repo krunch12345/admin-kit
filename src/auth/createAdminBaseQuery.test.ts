@@ -116,6 +116,35 @@ describe('createAdminBaseQuery CSRF recovery', () => {
     expect(getFetchUrl(fetchMock.mock.calls[0]?.[0] as RequestInfo | URL)).toContain('/api/mutate')
   })
 
+  it('stores role from refresh response when retrying after 401', async () => {
+    const fetchMock = vi.mocked(fetch)
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(401, { message: 'Unauthorized' }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        accessToken: 'refreshed-access',
+        email: 'admin@test',
+        id: 'user-1',
+        role: 'admin',
+      }))
+      .mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+
+    const store = createTestStore()
+    const baseQuery = createAdminBaseQuery({ baseUrl: 'http://localhost/api' })
+    const result = await baseQuery(
+      { url: '/protected', method: 'GET' },
+      createBaseQueryApi(store),
+      {},
+    )
+
+    expect(result.data).toEqual({ ok: true })
+    expect(store.getState().login.accessToken).toBe('refreshed-access')
+    expect(store.getState().login.role).toBe('admin')
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    const refreshCallUrl = getFetchUrl(fetchMock.mock.calls[1]?.[0] as RequestInfo | URL)
+    expect(refreshCallUrl).toContain('/api/auth/refresh')
+  })
+
   it('does not CSRF-retry when 403 omits code and the message is not CSRF-related', async () => {
     const fetchMock = vi.mocked(fetch)
     fetchMock.mockResolvedValueOnce(jsonResponse(403, { message: 'Insufficient permissions' }))

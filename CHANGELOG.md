@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-12-09
+
+### Fixed
+
+- `createAdminBaseQuery`: apply `role` from `POST /auth/refresh` when the backend includes it (fixes `RequireAdmin` redirects after F5 when restore hit refresh before `/auth/me`)
+- `TokenRestorer`: continue session restore when `accessToken` exists but `login.role` is still unset
+
 ## [1.3.2] - 2026-11-18
 
 ### Fixed

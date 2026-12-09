@@ -113,6 +113,8 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
         if (typeof refreshed.accessToken === 'string' && refreshed.accessToken) {
           const currentState = getLoginState(api)
 
+          const refreshedRole = refreshed.role as string | null | undefined
+
           api.dispatch(
             tokenReceived({
               accessToken: refreshed.accessToken,
@@ -121,6 +123,7 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
               avatar: (refreshed.avatar as string | null | undefined) || currentState.avatar || '',
               is2FARequired: (refreshed.is2FARequired as boolean | undefined) ?? currentState.is2FARequired,
               id: (refreshed.id as string | null | undefined) || currentState.id,
+              ...(refreshedRole !== undefined ? { role: refreshedRole } : {}),
               rememberMe: isRememberMeSession() || Boolean(currentState.rememberMe),
             }),
           )
