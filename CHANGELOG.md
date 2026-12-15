@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-15
+
+### Fixed
+
+- `createAdminBaseQuery`: after a successful CSRF retry, if the mutate still returns an invalid-token / 401 response, refresh the access token and retry once more (idle sessions where CSRF and access JWT both expire no longer lose mid-form mutations)
+- `createAdminBaseQuery`: when auth is required, `isAuthChecked` is true, and Redux has no access token, attempt `POST /auth/refresh` before returning a synthetic 401 (except login/verify/logout/refresh paths)
+- `createAdminBaseQuery`: skip the global "Invalid token" error alert when session-expired handling already ran, to avoid duplicate snackbars
+
+### Changed
+
+- Auth recovery checks use a shared `isInvalidTokenError` helper (HTTP 401, `INVALID_TOKEN` code, or "Invalid token" message)
+
 ## [1.3.3] - 2026-12-09
 
 ### Fixed

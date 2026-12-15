@@ -27,11 +27,11 @@ Login/OTP UI can surface rate-limit `remainingAttempts` / `retryAfter` when pres
 
 ## Token refresh
 
-On 401 for authenticated requests (except login/verify/logout/refresh URLs): mutex-protected `POST /auth/refresh`. Success updates token from `accessToken` in body. Failure triggers session-expired alert (unless `silentAuthFailure`) and `handleLogout({ revokeServer: false })` (client clear only; no recursive server revoke while already handling expiry).
+On invalid-token errors (HTTP 401, stable `INVALID_TOKEN` code, or message matching `/invalid token/i`) for authenticated requests (except login/verify/logout/refresh URLs): mutex-protected `POST /auth/refresh`. Success updates token from `accessToken` in body. Failure triggers session-expired alert (unless `silentAuthFailure`) and `handleLogout({ revokeServer: false })` (client clear only; no recursive server revoke while already handling expiry). When auth is required, `isAuthChecked` is true, and Redux has no access token, the same refresh is attempted before a synthetic 401.
 
 ## CSRF recovery
 
-State-changing authenticated request returns 403 that looks like CSRF (`code` `EBADCSRFTOKEN` / `csrf`, or a message matching `/csrf/i`): `GET /csrfToken` with Bearer, then retry with new `csrf-token` header. A 403 with a missing or null `code` and a non-CSRF message does **not** trigger CSRF refresh. Persistent CSRF failure (refresh token fetch fails after a CSRF-looking 403) can expire the session.
+State-changing authenticated request returns 403 that looks like CSRF (`code` `EBADCSRFTOKEN` / `csrf`, or a message matching `/csrf/i`): `GET /csrfToken` with Bearer, then retry with new `csrf-token` header. If that retry still returns an invalid-token / 401 response, refresh the access token and retry the original request once more (covers compound idle where CSRF and access JWT both expire). A 403 with a missing or null `code` and a non-CSRF message does **not** trigger CSRF refresh. Persistent CSRF failure (CSRF token fetch fails after a CSRF-looking 403) can expire the session.
 
 ## Logout
 

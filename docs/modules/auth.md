@@ -18,11 +18,11 @@ Default `baseUrl`: `/api`. Always `credentials: 'include'`.
 | --- | --- |
 | Auth header | `Authorization: Bearer <accessToken>` when `requiresAuth !== false` and token present |
 | Body trim | `deepTrimStrings` on JSON bodies (not `FormData`) |
-| CSRF | For POST/PUT/PATCH/DELETE, sends `csrf-token` from `csrfToken` cookie when present; on CSRF-looking 403 (`EBADCSRFTOKEN` / `csrf` / message matching `/csrf/i`) fetches `GET /csrfToken` and retries. Null/missing `code` alone is not enough |
-| Refresh | On 401, `POST /auth/refresh` under mutex; updates token (and optional profile fields including `role`) via `tokenReceived`; skips refresh for login/verify/logout/refresh paths |
-| Pre-check | If auth required, `isAuthChecked`, and no token → synthetic 401 |
+| CSRF | For POST/PUT/PATCH/DELETE, sends `csrf-token` from `csrfToken` cookie when present; on CSRF-looking 403 (`EBADCSRFTOKEN` / `csrf` / message matching `/csrf/i`) fetches `GET /csrfToken` and retries. If that retry returns an invalid-token / 401 error, refresh access token and retry the original request once more. Null/missing `code` alone is not enough |
+| Refresh | On invalid-token errors (HTTP 401, `INVALID_TOKEN` code, or "Invalid token" message), `POST /auth/refresh` under mutex; updates token (and optional profile fields including `role`) via `tokenReceived`; skips refresh for login/verify/logout/refresh paths |
+| Pre-check | If auth required, `isAuthChecked`, and no token → try refresh first (unless path is in the no-refresh set); only then synthetic 401 / session-expired |
 | 429 | Normalizes `message` + `retryAfter` via `buildRateLimitErrorData` |
-| Errors | Unless `suppressGlobalError`, dispatches `showAlert` for `result.error` or `result.data.error` |
+| Errors | Unless `suppressGlobalError`, dispatches `showAlert` for `result.error` or `result.data.error`; skips the raw invalid-token alert when session-expired handling already ran |
 
 `extraOptions`: `requiresAuth?`, `silentAuthFailure?`, `suppressGlobalError?`.
 

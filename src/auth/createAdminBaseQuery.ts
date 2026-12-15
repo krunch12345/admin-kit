@@ -47,6 +47,19 @@ const toRecord = (value: unknown): Record<string, unknown> => (
   value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
 )
 
+/**
+ * True when the error indicates an expired/invalid access token
+ * (HTTP 401, stable INVALID_TOKEN code, or "Invalid token" message).
+ */
+const isInvalidTokenError = (error: FetchBaseQueryError | undefined): boolean => {
+  if (!error) return false
+  if (error.status === 401) return true
+
+  const data = toRecord(error.data)
+  if (data.code === 'INVALID_TOKEN') return true
+  return /invalid token/i.test(String(data.message || ''))
+}
+
 const getLoginState = (api: BaseQueryApi): LoginState => (api.getState() as LoginRootState).login
 
 const handleSessionExpired = (api: BaseQueryApi): void => {
@@ -176,21 +189,6 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
     const silentAuthFailure = extraOptions.silentAuthFailure === true
     const suppressGlobalError = extraOptions.suppressGlobalError === true
 
-    const loginState = getLoginState(api)
-    const hasCheckedAuth = loginState?.isAuthChecked
-    const hasAccessToken = Boolean(loginState?.accessToken)
-
-    if (requiresAuth && hasCheckedAuth && !hasAccessToken) {
-      return {
-        error: {
-          status: 401,
-          data: {
-            message: getAdminKitMessages().auth.authorizationRequired,
-          },
-        },
-      }
-    }
-
     const normalizedArgs: FetchArgs & { __meta?: unknown } = typeof args === 'string'
       ? { url: args }
       : { ...args }
@@ -211,11 +209,57 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
     const method = (modifiedArgs.method || 'GET').toUpperCase()
     const isStateChanging = ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)
 
+    let sessionExpiredHandled = false
+
     const handleExpired = (): void => {
+      sessionExpiredHandled = true
       if (silentAuthFailure) {
         api.dispatch(handleLogout({ revokeServer: false }))
       } else {
         handleSessionExpired(api)
+      }
+    }
+
+    const loginState = getLoginState(api)
+    const hasCheckedAuth = loginState?.isAuthChecked
+    let hasAccessToken = Boolean(loginState?.accessToken)
+
+    if (requiresAuth && hasCheckedAuth && !hasAccessToken) {
+      if (skipAuthRecovery) {
+        return {
+          error: {
+            status: 401,
+            data: {
+              message: getAdminKitMessages().auth.authorizationRequired,
+            },
+          },
+        }
+      }
+
+      const refreshed = await doRefresh(api, extraOptions)
+      if (!refreshed) {
+        handleExpired()
+        return {
+          error: {
+            status: 401,
+            data: {
+              message: getAdminKitMessages().auth.authorizationRequired,
+            },
+          },
+        }
+      }
+
+      hasAccessToken = Boolean(getLoginState(api).accessToken)
+      if (!hasAccessToken) {
+        handleExpired()
+        return {
+          error: {
+            status: 401,
+            data: {
+              message: getAdminKitMessages().auth.authorizationRequired,
+            },
+          },
+        }
       }
     }
 
@@ -245,7 +289,7 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
     let result = await authorizedQuery()
 
     if (
-      result.error?.status === 401
+      isInvalidTokenError(result.error)
       && requiresAuth
       && !skipAuthRecovery
     ) {
@@ -281,6 +325,16 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
         const newCsrf = await fetchCsrfToken(api, extraOptions)
         if (newCsrf) {
           result = await authorizedQuery(newCsrf)
+
+          if (isInvalidTokenError(result.error) && requiresAuth && !skipAuthRecovery) {
+            const refreshed = await doRefresh(api, extraOptions)
+            if (refreshed) {
+              result = await authorizedQuery(newCsrf)
+            } else {
+              handleExpired()
+              return result
+            }
+          }
         } else {
           handleExpired()
           return result
@@ -304,10 +358,13 @@ export const createAdminBaseQuery = ({ baseUrl = '/api' }: AdminBaseQueryOptions
     const resultData = toRecord(result.data)
 
     if (!suppressGlobalError && (result.error || resultData.error)) {
-      const errorMessage = [toRecord(result.error?.data).message, resultData.message]
-        .find((candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0)
-        ?? getAdminKitMessages().auth.authorizationRequired
-      api.dispatch(showAlert({ isShowAlert: true, severity: 'error', message: errorMessage }))
+      const skipDuplicateAuthAlert = sessionExpiredHandled && isInvalidTokenError(result.error)
+      if (!skipDuplicateAuthAlert) {
+        const errorMessage = [toRecord(result.error?.data).message, resultData.message]
+          .find((candidate): candidate is string => typeof candidate === 'string' && candidate.length > 0)
+          ?? getAdminKitMessages().auth.authorizationRequired
+        api.dispatch(showAlert({ isShowAlert: true, severity: 'error', message: errorMessage }))
+      }
     }
 
     return result
